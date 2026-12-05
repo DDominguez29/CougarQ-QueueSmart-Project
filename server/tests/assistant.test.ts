@@ -75,7 +75,7 @@ test('a student being served has no wait', () => {
   assert.equal(facts.current?.stage, 'serving');
   assert.equal(answerWithRules('how many people are ahead of me?', facts), 'You\'re being served at CTAP Pickup right now.');
   assert.equal(answerWithRules('how long is my wait', facts), 'You\'re being served at CTAP Pickup right now, so there\'s no wait.');
-  assert.match(answerWithRules('which line is shortest?', facts), /^Bookstore Support has the shortest wait/);
+  assert.match(answerWithRules('which line is shortest?', facts), /^Bookstore Support has no wait right now/);
 });
 
 test('questions are matched to the right topic', () => {
@@ -108,7 +108,7 @@ test('position and wait answers use the live line', () => {
 
   const first = collectFacts(lineStore(1), student, new Map(), now);
   assert.equal(answerWithRules('where am i in line', first), 'You\'re first in line for CTAP Pickup. You\'ll be called next.');
-  assert.equal(answerWithRules('how long is my wait', first), 'Your estimated wait for CTAP Pickup is no wait (0 people ahead of you). You\'re almost up, so stay close to the counter.');
+  assert.equal(answerWithRules('how long is my wait', first), 'There\'s no wait for CTAP Pickup (0 people ahead of you). You\'re almost up, so stay close to the counter.');
 });
 
 test('students who are not in line get a suggestion instead', () => {
@@ -129,7 +129,7 @@ test('alternative suggestions compare against the student\'s current line', () =
     'Bookstore Support is shorter right now (no wait vs. about 15 minutes for CTAP Pickup). Only switch if it covers what you need, since leaving gives up your current spot.',
   );
   const quickestAlready = collectFacts(lineStore(1), student, new Map(), now);
-  assert.equal(answerWithRules('is there a faster line', quickestAlready), 'You\'re already in the quickest option. Your wait for CTAP Pickup is no wait.');
+  assert.equal(answerWithRules('is there a faster line', quickestAlready), 'You\'re already in the quickest option. There\'s no wait for CTAP Pickup.');
   const allClosed = collectFacts(makeStore(), student, new Map([['ctap', 'closed' as const], ['support', 'closed' as const]]), now);
   assert.equal(answerWithRules('which line is fastest', allClosed), 'No queues are open right now.');
 });
