@@ -1,6 +1,8 @@
 declare module 'cloudflare:workers' {
   export const env: {
     HYPERDRIVE: { connectionString: string };
+    OPENAI_API_KEY?: string;
+    OPENAI_MODEL?: string;
   };
 }
 

@@ -36,3 +36,21 @@
   .reports-filters input, .reports-filters select { width: 100%; }
   .reports-pagination { justify-content: center; gap: 10px; }
 }
+.reports-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 24px 0 12px; }
+.reports-toolbar .reports-range { margin: 0; }
+.reports-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.reports-services-table { min-width: 900px; }
+.reports-people-table { min-width: 820px; }
+.reports-cell-note { display: block; margin-top: 4px; color: #5d6673; font-size: 0.8rem; font-weight: 400; }
+@media print {
+  @page { margin: 0.5in; }
+  .admin-header, .reports-filters, .reports-actions, .reports-pagination { display: none !important; }
+  .reports-page { background: white; }
+  .reports-page .admin-main { max-width: none; width: auto; margin: 0; padding: 0; }
+  .reports-page * { box-sizing: border-box; }
+  .admin-panel { box-shadow: none; }
+  .reports-metric, .reports-table tr { break-inside: avoid; }
+  .reports-table-wrap { overflow: visible; }
+  .reports-table, .reports-services-table, .reports-people-table, .reports-visits-table { min-width: 0; width: 100%; font-size: 0.72rem; }
+  .reports-table :is(th, td) { padding: 6px 8px; }
+}

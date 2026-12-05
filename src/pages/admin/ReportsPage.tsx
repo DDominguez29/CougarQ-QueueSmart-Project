@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { AdminReport } from '../../../server/src/shared/models';
 import { displayDate, displayMinutes, STORE_TIME_LABEL, todayAtStore } from '../../api/display';
+import { downloadFile } from '../../api/download';
 import { useApiResource } from '../../hooks/useApiResource';
 import AdminHeader from './AdminHeader';
 import './AdminDashboardPage.css';
@@ -14,6 +15,22 @@ function ReportsPage() {
   const query = new URLSearchParams({ startDate: filters.startDate, endDate: filters.endDate, page: String(page) });
   if (filters.serviceId) query.set('serviceId', filters.serviceId);
   const { data, error, loading, refresh } = useApiResource<AdminReport>(`/api/admin/reports?${query}`);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+
+  async function exportCsv() {
+    const exportQuery = new URLSearchParams({ startDate: filters.startDate, endDate: filters.endDate });
+    if (filters.serviceId) exportQuery.set('serviceId', filters.serviceId);
+    setExporting(true);
+    setExportError('');
+    try {
+      await downloadFile(`/api/admin/reports/export.csv?${exportQuery}`, 'queuesmart-report.csv');
+    } catch (problem) {
+      setExportError(problem instanceof Error ? problem.message : 'The report could not be downloaded.');
+    } finally {
+      setExporting(false);
+    }
+  }
 
   function applyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,13 +70,35 @@ function ReportsPage() {
 
         {!loading && data && (
           <>
-            <p className="reports-range">{data.startDate} through {data.endDate} · {data.serviceId ? data.services.find((service) => service.id === data.serviceId)?.name : 'All services'}</p>
+            <div className="reports-toolbar">
+              <p className="reports-range">{data.startDate} through {data.endDate} · {data.serviceId ? data.services.find((service) => service.id === data.serviceId)?.name : 'All services'}</p>
+              <div className="reports-actions">
+                <button type="button" className="reports-button reports-button--primary" onClick={exportCsv} disabled={exporting}>{exporting ? 'Preparing…' : 'Export CSV'}</button>
+                <button type="button" className="reports-button" onClick={() => window.print()}>Print / Save as PDF</button>
+              </div>
+            </div>
+            {exportError && <p className="reports-feedback reports-feedback--error" role="alert">{exportError}</p>}
             <section className="reports-metrics" aria-label="Performance summary">
               <article className="admin-panel reports-metric"><p>Served visits</p><strong>{data.summary.servedVisits}</strong><span>Completed during the selected dates</span></article>
               <article className="admin-panel reports-metric"><p>Average queue wait</p><strong>{displayMinutes(data.summary.averageWaitMinutes)}</strong><span>Join to service start, for completed visits</span></article>
               <article className="admin-panel reports-metric"><p>Unique people served</p><strong>{data.summary.uniquePeopleServed}</strong><span>Repeat visits count once here</span></article>
             </section>
             <p className="reports-timing-note">Wait recorded for {data.summary.measuredWaitVisits} of {data.summary.servedVisits} served visits. Visits without valid start timestamps are excluded from the average. People who left are also excluded.</p>
+
+            <section className="admin-panel reports-section" aria-labelledby="services-title">
+              <div className="admin-panel__header"><h2 id="services-title">Service activity</h2><span>Live queue counts plus visits finished in this range</span></div>
+              <div className="reports-table-wrap"><table className="admin-table reports-table reports-services-table">
+                <caption>Service details and how each queue was used</caption>
+                <thead><tr><th scope="col">Service</th><th scope="col">Minutes per person</th><th scope="col">Priority</th><th scope="col">Queue</th><th scope="col">Waiting now</th><th scope="col">Being served</th><th scope="col">Served</th><th scope="col">Left queue</th><th scope="col">Average queue wait</th></tr></thead>
+                <tbody>{data.serviceActivity.map((service) => <tr key={service.id}>
+                  <td><strong>{service.name}</strong><span className="reports-cell-note">{service.description}</span></td>
+                  <td>{service.expectedDurationMinutes}</td><td>{service.priority}</td>
+                  <td><span className={`admin-badge${service.queueStatus === 'open' ? ' admin-badge--success' : ''}`}>{service.queueStatus === 'open' ? 'Open' : 'Closed'}</span></td>
+                  <td>{service.waitingNow}</td><td>{service.servingNow}</td><td>{service.servedVisits}</td><td>{service.leftVisits}</td>
+                  <td>{displayMinutes(service.averageWaitMinutes)}</td>
+                </tr>)}</tbody>
+              </table></div>
+            </section>
 
             <section className="admin-panel reports-section" aria-labelledby="daily-title">
               <div className="admin-panel__header"><h2 id="daily-title">Daily summary</h2><span>{data.summary.leftVisits} left without service</span></div>
@@ -68,6 +107,21 @@ function ReportsPage() {
                 <thead><tr><th scope="col">Date</th><th scope="col">Served visits</th><th scope="col">Average queue wait</th><th scope="col">Left queue</th></tr></thead>
                 <tbody>{data.days.map((day) => <tr key={day.date}><td><time dateTime={day.date}>{day.date}</time></td><td>{day.servedVisits}</td><td>{displayMinutes(day.averageWaitMinutes)}{day.missingWaitVisits > 0 && <span className="reports-muted"> ({day.measuredWaitVisits}/{day.servedVisits} timed)</span>}</td><td>{day.leftVisits}</td></tr>)}</tbody>
               </table></div>
+            </section>
+
+            <section className="admin-panel reports-section" aria-labelledby="people-title">
+              <div className="admin-panel__header"><h2 id="people-title">Student participation</h2><span>{data.people.length} {data.people.length === 1 ? 'student' : 'students'}</span></div>
+              {data.people.length === 0 ? <div className="reports-empty"><h3>No student visits for these filters</h3><p>Students appear here once they finish or leave a queue.</p></div> : (
+                <div className="reports-table-wrap"><table className="admin-table reports-table reports-people-table">
+                  <caption>Each student's queue history for the selected dates</caption>
+                  <thead><tr><th scope="col">Student</th><th scope="col">Email</th><th scope="col">Visits</th><th scope="col">Served</th><th scope="col">Left queue</th><th scope="col">Average queue wait</th><th scope="col">Last visit</th></tr></thead>
+                  <tbody>{data.people.map((person) => <tr key={person.userId}>
+                    <td>{person.userName ?? person.userId}</td><td>{person.userEmail ?? '—'}</td>
+                    <td>{person.visits}</td><td>{person.servedVisits}</td><td>{person.leftVisits}</td>
+                    <td>{displayMinutes(person.averageWaitMinutes)}</td><td>{displayDate(person.lastVisitAt, data.timeZone)}</td>
+                  </tr>)}</tbody>
+                </table></div>
+              )}
             </section>
 
             <section className="admin-panel reports-section" aria-labelledby="visits-title">

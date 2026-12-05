@@ -14,6 +14,7 @@ import QueueManagementPage from './pages/admin/QueueManagementPage';
 import ReportsPage from './pages/admin/ReportsPage';
 
 import NotificationsPage from './pages/user/NotificationsPage';
+import AssistantPage from './pages/user/AssistantPage';
 
 function App() {
   return (
@@ -28,6 +29,7 @@ function App() {
       <Route path="/queue-status" element={<QueueStatusPage />} />
       <Route path="/history" element={<HistoryPage />} />
       <Route path="/notifications" element={<NotificationsPage />} />
+      <Route path="/assistant" element={<AssistantPage />} />
       {/* Admin */}
       <Route path="/admin" element={<AdminDashboardPage />} />
       <Route path="/admin/reports" element={<ReportsPage />} />
