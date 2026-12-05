@@ -16,7 +16,7 @@ function UserHeader() {
         <nav className="user-nav" aria-label="User navigation">
           {[
             ['/dashboard', 'Dashboard'], ['/join-queue', 'Join Queue'],
-            ['/queue-status', 'Queue Status'], ['/history', 'History'], ['/notifications', 'Notifications'],
+            ['/queue-status', 'Queue Status'], ['/history', 'History'], ['/notifications', 'Notifications'], ['/assistant', 'Assistant'],
           ].map(([path, label]) => (
             <NavLink key={path} to={path} className={({ isActive }) => `user-nav__link${isActive ? ' user-nav__link--active' : ''}`}>
               {label}

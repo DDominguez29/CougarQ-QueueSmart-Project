@@ -11,7 +11,16 @@
 
 Example: `/api/admin/reports?startDate=2026-10-21&endDate=2026-10-22&serviceId=ctap&page=1`.
 
-The `{ data }` envelope contains `timeZone`, resolved dates/service filter, `summary`, `days`, available `services`, paginated `visits`, `page`, `pageSize`, `totalVisits`, and `totalPages`. Empty days are included with zero counts and null average wait.
+The `{ data }` envelope contains `timeZone`, resolved dates/service filter, `summary`, `days`, available `services`, `serviceActivity`, `people`, paginated `visits`, `page`, `pageSize`, `totalVisits`, and `totalPages`. Empty days are included with zero counts and null average wait.
+
+- `serviceActivity`: one row per service (or only the filtered service) with its description, minutes per person, priority, open/closed queue status, how many people are waiting or being served right now, and served/left counts and average wait for the selected dates.
+- `people`: one row per student who finished or left a queue in the range, with name, email, visit counts, average wait, and last visit. Sorted by most visits.
+
+## Export
+
+`GET /api/admin/reports/export.csv` takes the same filters (page is ignored) and downloads every section as one CSV file: summary, service activity, daily usage, student participation, and the full visit history (not paged). The file is UTF-8 with a byte-order mark so Excel shows names correctly, and any cell starting with `=`, `+`, `-`, or `@` is prefixed with `'` so spreadsheets do not run it as a formula. Administrators only.
+
+The Reports page has **Export CSV** and **Print / Save as PDF** buttons. Printing uses a print stylesheet that hides navigation and filters, so the browser's Save as PDF option produces a clean report.
 
 ## Metric definitions
 
@@ -27,10 +36,10 @@ America/Chicago is Houston's IANA timezone identifier. The frontend labels it **
 
 ## Frontend
 
-Admin navigation includes **Reports**. The page has date/service filters, the two main metrics plus unique people, a daily summary, timing-coverage text, and paginated visit details. The dashboard uses the same backend report for today's figures. Student history remains at `/history` and includes only that user's finished visits.
+Admin navigation includes **Reports**. The page has date/service filters, the two main metrics plus unique people, service activity, a daily summary, student participation, timing-coverage text, and paginated visit details. The dashboard uses the same backend report for today's figures. Student history remains at `/history` and includes only that user's finished visits.
 
 ## Tests and integration
 
-`server/tests/reports.test.ts` covers metric definitions, missing/invalid timing, empty days, weighted averages, service filters, pagination, Chicago midnight, daylight-saving transitions, and validation. API permission/filter tests are in `routes.test.ts`.
+`server/tests/reports.test.ts` covers metric definitions, missing/invalid timing, empty days, weighted averages, service filters, pagination, Chicago midnight, daylight-saving transitions, and validation. API permission/filter tests are in `routes.test.ts`. The new sections and CSV export are covered by `reports.export.test.ts`, and `final-features.integration.ts` checks them against PostgreSQL.
 
 The queue module uses `queued -> serving -> served`. Start service records `serviceStartedAt`; completion records `completedAt` and `endedAt`. Production stores and retains visits in PostgreSQL, including canceled (`left`) visits, and reports load a fresh snapshot on each request. Backend restarts do not erase historical report data. The default report shows today; select an earlier date range to include older visits. Database-free tests use the memory-backed adapter.

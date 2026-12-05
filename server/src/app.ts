@@ -13,6 +13,9 @@ import { identityMiddleware, type IdentityResolver } from './middleware/identity
 import { createHistoryRouter } from './modules/history/history.routes.ts';
 import { createAdminQueueRouter } from './modules/queue/queue.routes.ts';
 import { createReportsRouter } from './modules/reports/reports.routes.ts';
+import type { AiConfig } from './modules/assistant/assistant.ai.ts';
+import { createAssistantRouter } from './modules/assistant/assistant.routes.ts';
+import { readAiConfig } from './modules/assistant/assistant.service.ts';
 import { createServicesRouter } from './modules/services/services.routes.ts';
 import { createMemoryServiceRepository, createPostgresServiceRepository } from './modules/services/services.repository.ts';
 import { createNotificationsRouter } from './modules/notifications/notifications.routes.ts';
@@ -24,6 +27,8 @@ import { createPostgresQueueRouter } from './modules/queue/queue.database.routes
 export interface AppOptions {
   resolveIdentity?: IdentityResolver;
   database?: Pool;
+  // Leave undefined to read OPENAI_API_KEY from the environment; null turns AI replies off.
+  ai?: AiConfig | null;
 }
 
 export function createApp(store: Store = createStore(), options: AppOptions = {}) {
@@ -74,6 +79,10 @@ export function createApp(store: Store = createStore(), options: AppOptions = {}
     options.database ? createPostgresNotificationRepository(options.database) : undefined,
   ));
   app.use('/api/admin/reports', createReportsRouter(store, services, options.database));
+  app.use('/api/assistant', createAssistantRouter(
+    store, services, options.database,
+    options.ai === undefined ? readAiConfig(process.env) : options.ai,
+  ));
   // Production uses PostgreSQL for queue operations.
   // Database-free unit tests retain the original memory-backed routes.
   if (options.database) {

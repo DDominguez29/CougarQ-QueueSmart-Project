@@ -19,6 +19,7 @@ export interface QueueEntry {
   endedAt: string | null;
   serviceName?: string;
   userName?: string;
+  userEmail?: string;
   serviceStartedAt?: string | null;
   completedAt?: string | null;
 }
@@ -75,6 +76,31 @@ export interface DailyReport extends ReportSummary {
   date: string;
 }
 
+export interface ReportPerson {
+  userId: string;
+  userName: string | null;
+  userEmail: string | null;
+  visits: number;
+  servedVisits: number;
+  leftVisits: number;
+  averageWaitMinutes: number | null;
+  lastVisitAt: string;
+}
+
+export interface ServiceActivity {
+  id: string;
+  name: string;
+  description: string;
+  expectedDurationMinutes: number;
+  priority: number;
+  queueStatus: 'open' | 'closed';
+  waitingNow: number;
+  servingNow: number;
+  servedVisits: number;
+  leftVisits: number;
+  averageWaitMinutes: number | null;
+}
+
 export interface AdminReport {
   timeZone: string;
   startDate: string;
@@ -83,6 +109,8 @@ export interface AdminReport {
   summary: ReportSummary;
   days: DailyReport[];
   services: Pick<Service, 'id' | 'name'>[];
+  serviceActivity: ServiceActivity[];
+  people: ReportPerson[];
   visits: HistoryItem[];
   page: number;
   pageSize: number;

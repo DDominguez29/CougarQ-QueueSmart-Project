@@ -4,6 +4,7 @@ import { env } from 'cloudflare:workers';
 import { Pool } from 'pg';
 import { createApp } from '../server/src/app.ts';
 import { createStore } from '../server/src/data/store.ts';
+import { readAiConfig } from '../server/src/modules/assistant/assistant.service.ts';
 
 const PORT = 8080;
 
@@ -13,7 +14,8 @@ createServer((request, response) => {
   response.once('close', () => {
     database.end().catch(() => {});
   });
-  createApp(createStore(), { database })(request, response);
+  const ai = readAiConfig({ OPENAI_API_KEY: env.OPENAI_API_KEY, OPENAI_MODEL: env.OPENAI_MODEL });
+  createApp(createStore(), { database, ai })(request, response);
 }).listen(PORT);
 
 export default httpServerHandler({ port: PORT });
