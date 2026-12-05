@@ -25,12 +25,17 @@ function minutes(value: number) {
   return value === 1 ? 'about 1 minute' : `about ${value} minutes`;
 }
 
+function waitFor(serviceName: string, value: number) {
+  return value <= 0 ? `There's no wait for ${serviceName}` : `Your estimated wait for ${serviceName} is ${minutes(value)}`;
+}
+
 function people(count: number) {
   return count === 1 ? '1 person' : `${count} people`;
 }
 
 function quickestLine(quickest: ServiceWait | null) {
   if (!quickest) return 'No queues are open right now.';
+  if (quickest.estimatedWaitMinutes <= 0) return `${quickest.name} has no wait right now.`;
   return `${quickest.name} has the shortest wait right now: ${minutes(quickest.estimatedWaitMinutes)} with ${people(quickest.waiting)} waiting.`;
 }
 
@@ -49,13 +54,13 @@ export function answerWithRules(message: string, facts: AssistantFacts): string 
     case 'wait':
       if (!current) return `You're not in a queue right now. ${quickestLine(quickest)}`;
       if (current.stage === 'serving') return `You're being served at ${current.serviceName} right now, so there's no wait.`;
-      return `Your estimated wait for ${current.serviceName} is ${minutes(current.estimatedWaitMinutes)} (${people(current.peopleAhead)} ahead of you).`
+      return `${waitFor(current.serviceName, current.estimatedWaitMinutes)} (${people(current.peopleAhead)} ahead of you).`
         + (current.stage === 'almost-ready' ? ' You\'re almost up, so stay close to the counter.' : '');
 
     case 'alternative': {
       if (!current || current.stage === 'serving') return quickestLine(quickest);
       if (!quickest || quickest.id === current.serviceId || quickest.estimatedWaitMinutes >= current.estimatedWaitMinutes) {
-        return `You're already in the quickest option. Your wait for ${current.serviceName} is ${minutes(current.estimatedWaitMinutes)}.`;
+        return `You're already in the quickest option. ${waitFor(current.serviceName, current.estimatedWaitMinutes)}.`;
       }
       return `${quickest.name} is shorter right now (${minutes(quickest.estimatedWaitMinutes)} vs. ${minutes(current.estimatedWaitMinutes)} for ${current.serviceName}). `
         + `Only switch if it covers what you need, since leaving gives up your current spot.`;
