@@ -3,8 +3,8 @@ import { createMemoryServiceRepository, type ServiceRepository } from '../servic
 import { Router, type RequestHandler } from 'express';
 import type { Store } from '../../data/store.ts';
 import { getIdentity, requireAdministrator } from '../../middleware/identity.ts';
-import { completeService, getQueue, listQueues, serveNext } from './queue.service.ts';
-import { validateCompletionBody, validateQueueQuery, validateServeNextBody } from './queue.validation.ts';
+import { completeService, getQueue, listQueues, removeQueueEntry, serveNext, startSelectedService } from './queue.service.ts';
+import { validateEmptyQueueActionBody, validateQueueQuery, validateServeNextBody } from './queue.validation.ts';
 
 export function createAdminQueueRouter(store: Store, repository: ServiceRepository = createMemoryServiceRepository(store.services)) {
   const router = Router();
@@ -28,8 +28,19 @@ export function createAdminQueueRouter(store: Store, repository: ServiceReposito
     response.json({ data: serveNext(await loadServiceCatalog(store, repository), getIdentity(response), request.params.serviceId, expectedEntryId) });
   });
 
+  router.post('/services/:serviceId/queue/:entryId/start', adminOnly, async (request, response) => {
+    validateEmptyQueueActionBody(request.body);
+    const catalog = await loadServiceCatalog(store, repository);
+    response.json({ data: startSelectedService(catalog, getIdentity(response), request.params.serviceId, request.params.entryId) });
+  });
+
+  router.delete('/admin/queue/:entryId', adminOnly, (request, response) => {
+    validateEmptyQueueActionBody(request.body);
+    response.json({ data: removeQueueEntry(store, getIdentity(response), request.params.entryId) });
+  });
+
   router.post('/queue/:entryId/complete', adminOnly, async (request, response) => {
-    validateCompletionBody(request.body);
+    validateEmptyQueueActionBody(request.body);
     response.json({ data: completeService(await loadServiceCatalog(store, repository), getIdentity(response), request.params.entryId) });
   });
 

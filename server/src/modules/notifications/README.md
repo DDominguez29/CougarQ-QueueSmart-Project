@@ -25,10 +25,11 @@ The user navigation links to `/notifications`, implemented in `src/pages/user/No
 ## Queue events
 
 - Successful PostgreSQL joins save a `joined` event and check the ordered waiting line.
-- Join, leave, and administrator serve-next call `notifyPostgresQueueChanged` within the queue transaction. If saving an alert fails, the visit change rolls back too.
+- Joining, leaving, staff removal, and either staff start action check for readiness alerts within the queue transaction.
+- Starting or completing service writes an `in_service` or `service_completed` alert for the visit's student in the same transaction. If saving an alert fails, the visit change rolls back too.
 - Near-turn alerts go to the first two waiting users in that service, using the same priority/arrival order as administrator queue management. Serving and finished visits are excluded.
-- Each visit generates at most one `joined` and one `near_turn` alert. Dismissing an alert does not allow the same event to recreate it. A fresh visit has a new ID and can generate fresh alerts.
-- These are readiness alerts, not a separate call-to-window action. The existing Start next user workflow is unchanged. Alerts are created for new queue events; old visits are not backfilled on startup.
+- Each visit generates at most one alert of each type. A dismissed event stays dismissed. A fresh visit has a new ID and can generate fresh alerts.
+- Alerts are created as queue events occur. Run `npm run db:migrate` against an existing database to enable the service alert types.
 
 Run `npm run dev:server` and `npm run dev` from the repository root. Sign in as the demo student and join a service to see real alerts. To test administrator actions alongside a student, use separate browser profiles/private windows so the two logins do not overwrite each other's local-storage token.
 

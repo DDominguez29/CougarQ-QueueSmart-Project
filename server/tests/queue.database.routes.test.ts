@@ -41,6 +41,7 @@ async function fixture(t: TestContext) {
       return entry;
     },
     async leave(...args) { calls.push({ method: 'leave', args }); return { ...entry, status: 'left' }; },
+    async remove(...args) { calls.push({ method: 'remove', args }); return { ...entry, status: 'left' }; },
     async startService(...args) { calls.push({ method: 'startService', args }); return { started: { ...entry, status: 'serving' }, queue }; },
     async completeService(...args) { calls.push({ method: 'completeService', args }); return { completed: { ...entry, status: 'served' }, queue }; },
     async setQueueStatus(id, status) {
@@ -77,6 +78,7 @@ test('database queue routes enforce login and administrator permissions before s
   for (const [path, method] of [
     ['/admin/queue', 'GET'], [`/services/${serviceId}/queue`, 'GET'],
     [`/services/${serviceId}/queue/serve-next`, 'POST'], [`/queue/${entryId}/complete`, 'POST'],
+    [`/services/${serviceId}/queue/${entryId}/start`, 'POST'], [`/admin/queue/${entryId}`, 'DELETE'],
     [`/services/${serviceId}/queue/status`, 'PATCH'],
   ]) {
     assert.equal((await send(path, { method })).status, 401);
@@ -125,6 +127,10 @@ test('database queue routes validate mutations and forward verified identity and
   assert.deepEqual(calls.at(-1), { method: 'leave', args: [userId, entryId] });
   assert.equal((await send(`/services/${serviceId}/queue/serve-next`, { method: 'POST', token: 'admin', body: { expectedEntryId: entryId } })).body.data.started.status, 'serving');
   assert.deepEqual(calls.at(-1), { method: 'startService', args: [serviceId, entryId] });
+  assert.equal((await send(`/services/${serviceId}/queue/${entryId}/start`, { method: 'POST', token: 'admin' })).body.data.started.status, 'serving');
+  assert.deepEqual(calls.at(-1), { method: 'startService', args: [serviceId, entryId, 'selected'] });
+  assert.equal((await send(`/admin/queue/${entryId}`, { method: 'DELETE', token: 'admin' })).body.data.status, 'left');
+  assert.deepEqual(calls.at(-1), { method: 'remove', args: [entryId] });
   assert.equal((await send(`/queue/${entryId}/complete`, { method: 'POST', token: 'admin', body: {} })).body.data.completed.status, 'served');
   for (const status of ['open', 'closed']) {
     assert.equal((await send(`/services/${serviceId}/queue/status`, { method: 'PATCH', token: 'admin', body: { status } })).body.data.status, status);

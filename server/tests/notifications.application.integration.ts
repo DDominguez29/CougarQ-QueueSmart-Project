@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
-import { createDatabasePool, getDatabaseConfig, initializeSchema } from '../src/data/database.ts';
+import { createDatabasePool, getDatabaseConfig, initializeSchema, migrateNotificationTypes } from '../src/data/database.ts';
 import { seedDatabaseAccounts } from '../src/data/seed-accounts.ts';
 import { createPostgresServiceRepository } from '../src/modules/services/services.repository.ts';
 import { createPostgresQueueRepository } from '../src/modules/queue/queue.repository.ts';
@@ -100,9 +100,16 @@ test('application queue events persist notifications through authenticated route
     assert.deepEqual((await alerts(0)).map(n => n.id), [joined.id]);
   });
   await t.test('starting service notifies the next waiting students without repeating events', async () => {
+    const existing = await alerts(0);
+    await database.query(`ALTER TABLE notifications DROP CONSTRAINT notifications_type_valid,
+      ADD CONSTRAINT notifications_type_valid CHECK (type IN ('joined', 'near_turn'))`);
+    await migrateNotificationTypes(database);
+    await migrateNotificationTypes(database);
+    assert.deepEqual(await alerts(0), existing);
+
     await start(firstEntry);
     assert.deepEqual((await alerts(2)).map(n => n.type).sort(), ['joined', 'near_turn']);
-    assert.equal((await alerts(0)).length, 1, 'Dismissed readiness alert stays dismissed');
+    assert.deepEqual((await alerts(0)).map(n => n.type), ['in_service', 'joined']);
     const repeat = await api(`/services/${service.id}/queue/serve-next`, {
       method: 'POST', token: staff.token, body: { expectedEntryId: firstEntry.id },
     });
@@ -120,6 +127,7 @@ test('application queue events persist notifications through authenticated route
     await start(thirdEntry);
     assert.deepEqual((await alerts(3)).map(n => n.type), ['joined']);
     assert.equal((await api(`/queue/${firstEntry.id}/complete`, { method: 'POST', token: staff.token })).status, 200);
+    assert.deepEqual((await alerts(0)).map(n => n.type), ['service_completed', 'in_service', 'joined']);
     const repeatVisit = await join(0);
     assert.notEqual(repeatVisit.id, firstEntry.id);
     assert.equal((await alerts(0)).filter(n => n.queueEntryId === repeatVisit.id).length, 2);
@@ -127,15 +135,52 @@ test('application queue events persist notifications through authenticated route
       GROUP BY user_id, queue_entry_id, type HAVING count(*) > 1`);
     assert.equal(duplicates.rowCount, 0);
   });
-  await t.test('failed alert persistence rolls back its queue join', async () => {
+  await t.test('staff can start out of order and remove a waiting visit while preserving its history', async () => {
+    const selected = (await api('/queue/me', { token: first.token })).body.data;
+    const head = (await api('/queue/me', { token: students[3].token })).body.data;
+    assert.equal(head.position, 1);
+    assert.equal(selected.position, 2);
+    const startPath = `/services/${service.id}/queue/${selected.entry.id}/start`;
+    assert.equal((await api(startPath, { method: 'POST', token: first.token })).status, 403);
+    const starts = await Promise.all([1, 2].map(() => api(startPath, { method: 'POST', token: staff.token })));
+    assert.deepEqual(starts.map(result => result.status).sort(), [200, 409]);
+    const started = starts.find(result => result.status === 200)!.body.data;
+    assert.equal(started.started.id, selected.entry.id);
+    assert.equal(started.queue.nextEntryId, head.entry.id);
+    assert.equal((await api(`/admin/queue/${selected.entry.id}`, { method: 'DELETE', token: staff.token })).status, 409);
+    const completePath = `/queue/${selected.entry.id}/complete`;
+    assert.equal((await api(completePath, { method: 'POST', token: staff.token })).status, 200);
+    assert.equal((await api(completePath, { method: 'POST', token: staff.token })).status, 409);
+    assert.deepEqual(
+      (await alerts(0)).filter(n => n.queueEntryId === selected.entry.id).map(n => n.type).slice(0, 2),
+      ['service_completed', 'in_service'],
+    );
+
+    const removePath = `/admin/queue/${head.entry.id}`;
+    assert.equal((await api(removePath, { method: 'DELETE', token: students[3].token })).status, 403);
+    const removed = await api(removePath, { method: 'DELETE', token: staff.token });
+    assert.equal(removed.status, 200);
+    assert.equal(removed.body.data.status, 'left');
+    assert.equal((await api(removePath, { method: 'DELETE', token: staff.token })).status, 409);
+    assert.equal((await api('/queue/me', { token: students[3].token })).body.data.entry, null);
+    const history = await api('/history/me', { token: students[3].token });
+    assert.equal(history.body.data.find((entry: QueueEntry) => entry.id === head.entry.id)?.status, 'left');
+  });
+  await t.test('failed alert persistence rolls back joins, selected starts, and completions', async () => {
     const other = await createPostgresServiceRepository(database).create({
       name: 'Rollback Check', description: 'Atomic notifications', priority: 0, expectedDurationMinutes: 2,
     });
+    const waiting = await join(0);
     await database.query('ALTER TABLE notifications ADD CONSTRAINT test_reject_alert CHECK (false) NOT VALID');
     try {
-      await assert.rejects(createPostgresQueueRepository(database).join(students[1].user.id, other.id), { code: '23514' });
+      const repository = createPostgresQueueRepository(database);
+      await assert.rejects(repository.join(students[1].user.id, other.id), { code: '23514' });
+      await assert.rejects(repository.startService(service.id, waiting.id, 'selected'), { code: '23514' });
+      await assert.rejects(repository.completeService(thirdEntry.id), { code: '23514' });
       const visits = await database.query('SELECT id FROM queue_entries WHERE user_id=$1 AND status IN (\'queued\', \'serving\')', [students[1].user.id]);
       assert.equal(visits.rowCount, 0);
+      assert.equal((await api('/queue/me', { token: first.token })).body.data.entry.status, 'queued');
+      assert.equal((await api('/queue/me', { token: students[2].token })).body.data.entry.status, 'serving');
     } finally {
       await database.query('ALTER TABLE notifications DROP CONSTRAINT test_reject_alert');
     }

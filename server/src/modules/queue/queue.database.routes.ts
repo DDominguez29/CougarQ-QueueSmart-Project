@@ -17,7 +17,7 @@ import {
 } from '../../middleware/identity.ts';
 
 import {
-  validateCompletionBody,
+  validateEmptyQueueActionBody,
   validateQueueQuery,
   validateServeNextBody,
 } from './queue.validation.ts';
@@ -210,12 +210,28 @@ export function createPostgresQueueRouter(
     },
   );
 
+  // ADMIN: Start service for a selected student who is still waiting.
+  router.post('/services/:serviceId/queue/:entryId/start', adminOnly, async (req, res) => {
+    validateEmptyQueueActionBody(req.body);
+    const result = await repository.startService(
+      requireUuid(req.params.serviceId), requireUuid(req.params.entryId), 'selected',
+    );
+    res.json({ data: result });
+  });
+
+  // ADMIN: Remove a waiting visit and retain it in history.
+  router.delete('/admin/queue/:entryId', adminOnly, async (req, res) => {
+    validateEmptyQueueActionBody(req.body);
+    const entry = await repository.remove(requireUuid(req.params.entryId));
+    res.json({ data: entry });
+  });
+
   // ADMIN: Complete an in-service visit.
   router.post(
     '/queue/:entryId/complete',
     adminOnly,
     async (req, res) => {
-      validateCompletionBody(req.body);
+      validateEmptyQueueActionBody(req.body);
 
       const result = await repository.completeService(
         requireUuid(req.params.entryId),

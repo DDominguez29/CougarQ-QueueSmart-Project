@@ -134,7 +134,7 @@ CREATE TABLE notifications (
     CONSTRAINT notifications_visit_owner_fk FOREIGN KEY (queue_entry_id, user_id)
         REFERENCES queue_entries (id, user_id) ON DELETE RESTRICT,
     CONSTRAINT notifications_event_unique UNIQUE (user_id, queue_entry_id, type),
-    CONSTRAINT notifications_type_valid CHECK (type IN ('joined', 'near_turn')),
+    CONSTRAINT notifications_type_valid CHECK (type IN ('joined', 'near_turn', 'in_service', 'service_completed')),
     CONSTRAINT notifications_message_nonblank CHECK (message ~ '[^[:space:]]'),
     CONSTRAINT notifications_status_valid CHECK (status IN ('sent', 'viewed')),
     CONSTRAINT notifications_viewed_state CHECK (

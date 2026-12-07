@@ -1,14 +1,14 @@
 import {
   checkDatabaseConnection, ConfigurationError, createDatabasePool,
-  databaseErrorMessage, initializeSchema,
+  databaseErrorMessage, initializeSchema, migrateNotificationTypes,
 } from './database.ts';
 import { seedDatabaseAccounts } from './seed-accounts.ts';
 import { seedDatabaseServices } from './seed-services.ts';
 
 async function main() {
   const command = process.argv[2];
-  if (command !== 'check' && command !== 'setup' && command !== 'seed') {
-    throw new ConfigurationError('Use npm run db:check, npm run db:setup, or npm run db:seed.');
+  if (command !== 'check' && command !== 'setup' && command !== 'seed' && command !== 'migrate') {
+    throw new ConfigurationError('Use npm run db:check, npm run db:setup, npm run db:migrate, or npm run db:seed.');
   }
   const database = createDatabasePool();
   try {
@@ -18,6 +18,9 @@ async function main() {
       console.log(result === 'created'
         ? 'QueueSmart schema created: 7 tables and 2 views.'
         : 'QueueSmart schema already exists. No changes made.');
+    } else if (command === 'migrate') {
+      await migrateNotificationTypes(database);
+      console.log('QueueSmart database supports service start and completion notifications.');
     } else if (command === 'seed') {
       console.log(`Demo accounts added: ${await seedDatabaseAccounts(database)}. Existing accounts were preserved.`);
       console.log(`Demo services added: ${await seedDatabaseServices(database)}. Existing services and queue status were preserved.`);

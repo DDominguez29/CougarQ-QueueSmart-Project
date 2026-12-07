@@ -107,7 +107,7 @@ test('PostgreSQL queue commits service start and returns updated queue state', a
   const db = database([
     {}, { rows: [{ queueId }] }, { rows: [{ id: entryId }] }, { rowCount: 1 },
     { rows: [started] }, { rows: [{ id: serviceId, name: 'CTAP' }] },
-    { rows: [{ ...row, id: queueId, userName: null }] }, { rows: [started] }, {}, {},
+    { rows: [{ ...row, id: queueId, userName: null }] }, { rows: [started] }, {}, {}, {},
   ]);
   const result = await db.repository.startService(serviceId, entryId);
   assert.equal(result.started.status, 'serving');
@@ -153,7 +153,7 @@ test('PostgreSQL queue commits completion with consistent timestamps and an empt
   const db = database([
     {}, { rows: [{ serviceId, status: 'serving' }] }, { rowCount: 1 },
     { rows: [{ ...row, status: 'served', serviceStartedAt: startedAt, completedAt: endedAt, endedAt }] },
-    { rows: [{ id: serviceId, name: 'CTAP' }] }, { rows: [] }, { rows: [] }, {},
+    { rows: [{ id: serviceId, name: 'CTAP' }] }, { rows: [] }, { rows: [] }, {}, {},
   ]);
   const result = await db.repository.completeService(entryId);
   assert.equal(result.completed.status, 'served');

@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from 'pg';
 import { ApiError } from '../../shared/ApiError.ts';
 import type { NotificationItem } from './notifications.models.ts';
 
-export type NotificationType = 'joined' | 'near_turn';
+export type NotificationType = NotificationItem['type'];
 export type SqlConnection = Pick<Pool | PoolClient, 'query'>;
 
 // Call with the queue mutation's transaction client after the visit changes.
@@ -91,8 +91,8 @@ export function createPostgresNotificationRepository(database: SqlConnection) {
     async emit(userId: string, queueEntryId: string, type: NotificationType, message: string): Promise<NotificationItem | null> {
       const result = await database.query<NotificationRow>(`
         WITH inserted AS (
-          INSERT INTO notifications (user_id, queue_entry_id, type, message)
-          VALUES ($1, $2, $3, $4)
+          INSERT INTO notifications (user_id, queue_entry_id, type, message, created_at)
+          VALUES ($1, $2, $3, $4, statement_timestamp())
           ON CONFLICT (user_id, queue_entry_id, type) DO NOTHING
           RETURNING *
         )

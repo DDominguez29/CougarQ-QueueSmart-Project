@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createStore } from '../src/data/store.ts';
 import { completeService, getQueue, listQueues, serveNext } from '../src/modules/queue/queue.service.ts';
-import { validateCompletionBody, validateQueueQuery, validateServeNextBody } from '../src/modules/queue/queue.validation.ts';
+import { validateEmptyQueueActionBody, validateQueueQuery, validateServeNextBody } from '../src/modules/queue/queue.validation.ts';
 import { admin, student, makeEntry, makeStore, expectApiError } from './fixtures.ts';
 
 test('queue ordering uses priority, then arrival, then stable insertion order', () => {
@@ -152,9 +152,9 @@ test('invalid transition timestamps cannot corrupt a queue record', () => {
 });
 
 test('completion bodies cannot supply outcomes or timestamps', () => {
-  validateCompletionBody(undefined);
-  validateCompletionBody({});
+  validateEmptyQueueActionBody(undefined);
+  validateEmptyQueueActionBody({});
   for (const body of [null, [], 'done', { completedAt: '2026-10-22T00:00:00Z' }]) {
-    expectApiError(() => validateCompletionBody(body), 400, 'INVALID_INPUT');
+    expectApiError(() => validateEmptyQueueActionBody(body), 400, 'INVALID_INPUT');
   }
 });

@@ -182,7 +182,13 @@ test('a real authenticated visit moves from join to service to completed history
   assert.equal(active.body.data.entry.status, 'serving');
   assert.equal(active.body.data.position, null);
   assert.equal((await request(baseUrl, `/api/queue/${id}`, { method: 'DELETE', token: first })).status, 409);
+  const started = await request(baseUrl, '/api/notifications', { token: first });
+  assert.equal(started.body.data[0].type, 'in_service');
+  assert.equal(started.body.data[0].queueEntryId, id);
   assert.equal((await request(baseUrl, `/api/queue/${id}/complete`, { method: 'POST', token: admin })).status, 200);
+  const completed = await request(baseUrl, '/api/notifications', { token: first });
+  assert.equal(completed.body.data[0].type, 'service_completed');
+  assert.equal(completed.body.data[0].queueEntryId, id);
   assert.deepEqual((await request(baseUrl, '/api/queue/me', { token: first })).body.data, { entry: null, position: null });
   assert.equal((await request(baseUrl, '/api/history/me', { token: first })).body.data[0].status, 'served');
 });

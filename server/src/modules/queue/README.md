@@ -11,13 +11,15 @@ All routes require an authenticated administrator via the shared identity resolv
 | GET | `/api/admin/queue` | `{ queues, totalWaiting }`; optional `?serviceId=...` |
 | GET | `/api/services/:serviceId/queue` | One queue view |
 | POST | `/api/services/:serviceId/queue/serve-next` | `{ started, queue }` |
+| POST | `/api/services/:serviceId/queue/:entryId/start` | `{ started, queue }` |
+| DELETE | `/api/admin/queue/:entryId` | Retained entry with `status: 'left'` |
 | POST | `/api/queue/:entryId/complete` | `{ completed, queue }` |
 
 A queue view contains `service: { id, name }`, `entries` with positions starting at 1, `waitingCount`, `nextEntryId` (null for an empty queue), and `inService` visits. Only `queued` records are in the waiting list. Larger priority numbers come first, then earlier arrivals, then insertion order for exact ties.
 
 Serve-next requires exactly `{ "expectedEntryId": "the-last-displayed-next-entry-id" }`. The server independently selects the next entry and compares this ID as a stale-view guard. A repeat request cannot serve the following person: it returns `409 QUEUE_CHANGED` (or `QUEUE_EMPTY`). Refresh after a conflict or an uncertain response; do not automatically retry the operation. Production uses PostgreSQL transactions and row locks to coordinate competing administrators. The memory adapter remains for database-free tests.
 
-The lifecycle is `queued -> serving -> served`. Serve-next now STARTS service, records server-generated `serviceStartedAt`, sets `status: 'serving'`, and leaves `completedAt`/`endedAt` null. Its response uses `started` rather than the former one-step `served` property. The admin UI labels this action **Start next user**.
+The lifecycle is `queued -> serving -> served`. Both **Start next user** and the row's **Start service** action record a server-generated `serviceStartedAt`, set `status: 'serving'`, and leave `completedAt` and `endedAt` null. The row action selects any waiting visit for that service. **Remove from queue** records a waiting visit as `left` and retains it for history and reporting. Row actions accept no body or an empty object. Starting or removing a visit that has advanced out of the waiting list returns `409 NOT_WAITING`.
 
 Completion accepts no body (or an empty JSON object). It requires an in-service visit, marks it `served`, records `completedAt`, mirrors that value into `endedAt` for compatibility, and retains it for history/reports. Duplicate completion returns `409 NOT_IN_SERVICE`. Timestamp overrides are rejected. This separates queue wait from service duration and makes daily completed-visit totals meaningful.
 
@@ -37,6 +39,6 @@ All require a verified identity. Join/leave accept no body or an empty object; u
 
 Leaving requires ownership and `queued` status, records `endedAt`, and retains the entry for history. Another user's visit returns `404`; an in-service or finished visit returns `409 NOT_WAITING`. Rejoining creates a new visit. Current position follows the same service-specific ordering as the administrator queue; an in-service visit has no waiting position.
 
-Production joins, departures, and start-next operations save the events documented in `../notifications/README.md` using the same transaction client as the visit change. Queue row locks serialize changes so readiness events reflect the ordered waiting list. The memory-backed adapters retain equivalent behavior for database-free tests. The user dashboard, join page, and queue-status page read backend data; they do not create browser-only notifications or simulated status changes.
+Production queue actions save the events documented in `../notifications/README.md` using the same transaction client as the visit change. Queue row locks serialize waiting-list changes so readiness events reflect the ordered waiting list. The memory-backed adapters retain equivalent behavior for database-free tests.
 
 Tests: `server/tests/queue.test.ts`, `server/tests/queue.user.test.ts`, `server/tests/routes.test.ts`, and `server/tests/notifications.test.ts`.

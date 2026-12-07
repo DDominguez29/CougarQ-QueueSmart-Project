@@ -4,8 +4,8 @@ import { requireIdentity } from '../../middleware/identity.ts';
 import { ApiError } from '../../shared/ApiError.ts';
 import type { Identity, QueueEntry, UserQueue } from '../../shared/models.ts';
 import { validateId } from '../../shared/validation.ts';
-import { notifyQueueChanged, notifyQueueJoined } from '../notifications/notifications.service.ts';
-import { queueForService } from './queue.service.ts';
+import { notifyQueueJoined } from '../notifications/notifications.service.ts';
+import { queueForService, removeWaitingEntry } from './queue.service.ts';
 
 export function getUserQueue(store: Store, identity: Identity | undefined): UserQueue {
   const actor = requireIdentity(identity);
@@ -44,11 +44,5 @@ export function leaveQueue(store: Store, identity: Identity | undefined, entryId
   if (!entry || entry.userId !== actor.userId) {
     throw new ApiError(404, 'ENTRY_NOT_FOUND', 'Queue entry not found.');
   }
-  if (entry.status !== 'queued') {
-    throw new ApiError(409, 'NOT_WAITING', 'Only a waiting visit can leave the queue.');
-  }
-  const left: QueueEntry = { ...entry, status: 'left', endedAt: new Date().toISOString() };
-  store.queueEntries.set(id, left);
-  notifyQueueChanged(store, entry.serviceId);
-  return { ...left };
+  return removeWaitingEntry(store, entry);
 }

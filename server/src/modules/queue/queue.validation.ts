@@ -19,9 +19,9 @@ export function validateQueueQuery(query: Record<string, unknown>): string | und
   return query.serviceId === undefined ? undefined : validateId(query.serviceId, 'serviceId');
 }
 
-export function validateCompletionBody(body: unknown) {
+export function validateEmptyQueueActionBody(body: unknown) {
   if (body === undefined) return;
   if (typeof body !== 'object' || body === null || Array.isArray(body) || Object.keys(body).length) {
-    throw new ApiError(400, 'INVALID_INPUT', 'Completion accepts an empty body only; timestamps are recorded by the server.');
+    throw new ApiError(400, 'INVALID_INPUT', 'This action accepts an empty body only; timestamps are recorded by the server.');
   }
 }

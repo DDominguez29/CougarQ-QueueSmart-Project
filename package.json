@@ -12,6 +12,7 @@
     "start:server": "node --env-file-if-exists=.env server/src/index.ts",
     "db:check": "node --env-file-if-exists=.env server/src/data/database-cli.ts check",
     "db:setup": "node --env-file-if-exists=.env server/src/data/database-cli.ts setup",
+    "db:migrate": "node --env-file-if-exists=.env server/src/data/database-cli.ts migrate",
     "db:seed": "node --env-file-if-exists=.env server/src/data/database-cli.ts seed",
     "build": "tsc -b && npm run typecheck:server && vite build",
     "typecheck:server": "tsc -p server/tsconfig.json",
