@@ -39,15 +39,15 @@ Agile also fits our team workflow because different parts of the system can be d
 - Join Queue page for selecting a bookstore service
 - Queue Status page with position, wait time, and status information
 - User history page for completed and abandoned queue visits
-- User notifications for joining a queue and approaching the front of a service line
+- In-app notifications for joining a queue, approaching the front of the line, starting service, and completing a visit
 - Admin dashboard with service and queue metrics
 - Service management tools for bookstore staff
-- Queue management tools for viewing waiting students, starting the next visit, and completing service
+- Queue management tools for starting the next or any selected waiting visit, removing a waiting student, and completing service
 - Admin reports with completed visits, unique people served, and average queue wait time, using Houston local dates
 
 Authentication, service management, queue joining/leaving, administrator queue management, history, notifications, and reporting use the shared backend in `server/`. Sign in before using protected features. Accounts, profiles, sessions, services, queues, and queue visits persist in PostgreSQL. Completed and canceled visits are retained across backend restarts and provide the source for user history and administrator reports. There is no automatic history expiration or restart-time reset.
 
-Notifications also persist in PostgreSQL. Joining a queue saves a confirmation; the first two waiting students receive readiness alerts. Join, leave, and start-next operations save their alert changes in the same transaction as the visit change. Opening Notifications records viewed status, and dismissing an alert hides it without allowing the same event to be recreated. Alerts and dismissals survive backend restarts. Readiness alerts ask students to be prepared; the existing Start next user action still begins service directly.
+Notifications also persist in PostgreSQL. Joining a queue saves a confirmation, and the first two waiting students receive readiness alerts. Students receive an in-app alert when staff start service and another when staff complete their visit. Queue actions save their notification events in the same transaction as the visit change. Opening Notifications records viewed status, and dismissing an alert hides it while keeping a record of the event. Alerts and dismissals survive backend restarts.
 
 ## Why These Technologies Fit the Project
 
@@ -98,6 +98,8 @@ npm run dev:server
 ```
 
 `db:setup` initializes an empty database or leaves a complete existing schema unchanged. It does not upgrade or reset existing tables; a partial schema fails for inspection. Startup checks database connectivity but does not automatically apply the schema or seed data. Repeating `db:seed` preserves existing service edits and queue status.
+
+For an existing database, run `npm run db:migrate` before using the new service alerts. The migration expands the supported alert types and preserves existing visits, notifications, and dismissals.
 
 The optional seed provides `student@cougarnet.uh.edu` / `Cougar123` and `admin@uh.edu` / `Admin123` for local checks.
 

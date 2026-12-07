@@ -57,6 +57,11 @@ export async function checkDatabaseConnection(database: Pool): Promise<void> {
   await database.query('SELECT 1');
 }
 
+export async function migrateNotificationTypes(database: Pool): Promise<void> {
+  const migration = await readFile(new URL('./migrations/expand-notification-types.sql', import.meta.url), 'utf8');
+  await database.query(migration);
+}
+
 const schemaObjects = [
   'user_credentials', 'user_profiles', 'services', 'queues', 'queue_entries',
   'notifications', 'sessions', 'queue_positions', 'user_queue_history',

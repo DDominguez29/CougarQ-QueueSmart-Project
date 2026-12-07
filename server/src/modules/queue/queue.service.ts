@@ -63,20 +63,57 @@ export function serveNext(
     throw new ApiError(409, 'QUEUE_CHANGED', 'The queue has changed. Refresh it before serving the next user.');
   }
 
-  // There is no await between selection and update: one request claims this entry.
-  const entry = store.queueEntries.get(queue.nextEntryId)!;
+  return startWaitingEntry(store, service, store.queueEntries.get(queue.nextEntryId)!, now);
+}
+
+export function startSelectedService(
+  store: Store, identity: Identity | undefined, serviceId: unknown, entryId: unknown, now = new Date(),
+): ServeNextResult {
+  requireAdministrator(identity);
+  const service = findService(store, serviceId);
+  const entry = store.queueEntries.get(validateId(entryId, 'entryId'));
+  if (!entry || entry.serviceId !== service.id) {
+    throw new ApiError(404, 'ENTRY_NOT_FOUND', 'Queue entry not found for this service.');
+  }
+  if (entry.status !== 'queued') {
+    throw new ApiError(409, 'NOT_WAITING', 'Only a waiting visit can be started.');
+  }
+  return startWaitingEntry(store, service, entry, now);
+}
+
+// The callers select a waiting entry and change its status synchronously.
+function startWaitingEntry(store: Store, service: Service, entry: QueueEntry, now: Date): ServeNextResult {
   validateTransitionTime(entry.joinedAt, now);
+  const serviceName = entry.serviceName ?? service.name;
   const started: QueueEntry = {
     ...entry,
-    serviceName: entry.serviceName ?? service.name,
+    serviceName,
     status: 'serving',
     serviceStartedAt: now.toISOString(),
     completedAt: null,
     endedAt: null,
   };
+  store.notifications.notifyServiceStatus({ userId: entry.userId, queueEntryId: entry.id, serviceName }, 'in_service');
   store.queueEntries.set(started.id, started);
   notifyQueueChanged(store, service.id);
   return { started: { ...started }, queue: queueForService(store, service) };
+}
+
+export function removeWaitingEntry(store: Store, entry: QueueEntry): QueueEntry {
+  if (entry.status !== 'queued') {
+    throw new ApiError(409, 'NOT_WAITING', 'Only a waiting visit can leave the queue.');
+  }
+  const left: QueueEntry = { ...entry, status: 'left', endedAt: new Date().toISOString() };
+  store.queueEntries.set(entry.id, left);
+  notifyQueueChanged(store, entry.serviceId);
+  return { ...left };
+}
+
+export function removeQueueEntry(store: Store, identity: Identity | undefined, entryId: unknown): QueueEntry {
+  requireAdministrator(identity);
+  const entry = store.queueEntries.get(validateId(entryId, 'entryId'));
+  if (!entry) throw new ApiError(404, 'ENTRY_NOT_FOUND', 'Queue entry not found.');
+  return removeWaitingEntry(store, entry);
 }
 
 function validateTransitionTime(previous: string | null | undefined, now: Date) {
@@ -95,10 +132,12 @@ export function completeService(store: Store, identity: Identity | undefined, en
   const service = findService(store, entry.serviceId);
   validateTransitionTime(entry.joinedAt, new Date(entry.serviceStartedAt ?? ''));
   validateTransitionTime(entry.serviceStartedAt, now);
+  const serviceName = entry.serviceName ?? service.name;
   const completed: QueueEntry = {
     ...entry, status: 'served', completedAt: now.toISOString(), endedAt: now.toISOString(),
-    serviceName: entry.serviceName ?? service.name,
+    serviceName,
   };
+  store.notifications.notifyServiceStatus({ userId: entry.userId, queueEntryId: entry.id, serviceName }, 'service_completed');
   store.queueEntries.set(id, completed);
   return { completed: { ...completed }, queue: queueForService(store, service) };
 }

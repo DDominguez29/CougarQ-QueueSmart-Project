@@ -34,6 +34,8 @@ Requests to `/api/*` go to Express. Every other path serves the built React app,
 
 ## Deploying
 
+For an existing Neon database, run `npm run db:migrate` using its direct `DATABASE_URL` before deploying the service-alert update.
+
 ```
 npm run deploy
 ```

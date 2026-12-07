@@ -3,7 +3,7 @@ import type { Store } from '../../data/store.ts';
 import { ApiError } from '../../shared/ApiError.ts';
 import type { QueueEntry } from '../../shared/models.ts';
 import { compareQueueEntries } from '../wait-time/wait-time.service.ts';
-import type { NotificationEntry, NotificationItem } from './notifications.models.ts';
+import { serviceNotificationMessage, type NotificationEntry, type NotificationItem, type ServiceNotificationType } from './notifications.models.ts';
 
 function text(value: unknown, name: string, max = 128): string {
   if (typeof value !== 'string' || !value.trim() || value.length > max) {
@@ -45,6 +45,10 @@ export function createNotificationStore() {
     notifyJoined(value: unknown) {
       const entry = notificationEntry(value);
       return emit(entry, 'joined', `You joined the ${entry.serviceName} queue.`);
+    },
+    notifyServiceStatus(value: NotificationEntry, type: ServiceNotificationType) {
+      const entry = notificationEntry(value);
+      return emit(entry, type, serviceNotificationMessage(type, entry.serviceName));
     },
     // The caller supplies the final ordered waiting list for ONE service.
     notifyQueueChanged(waitingEntries: unknown): NotificationItem[] {

@@ -5,7 +5,7 @@
 .queue-in-service { border-bottom: 2px solid #d9dde3; background: #f4fbf7; }
 .queue-in-service h3 { margin: 0; padding: 16px 18px 0; color: #0f766e; font-size: 1rem; }
 .queue-in-service .admin-table { min-width: 520px; }
-.queue-page .queue-table--current { min-width: 760px; }
+.queue-page .queue-table--current { min-width: 940px; }
 
 .queue-toolbar {
   display: flex;
@@ -263,6 +263,7 @@
 .queue-actions {
   display: flex;
   gap: 8px;
+  white-space: nowrap;
 }
 
 .queue-action {

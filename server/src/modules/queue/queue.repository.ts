@@ -5,6 +5,7 @@ import {
   createPostgresNotificationRepository,
   notifyPostgresQueueChanged,
 } from '../notifications/notifications.postgres.ts';
+import { serviceNotificationMessage } from '../notifications/notifications.models.ts';
 import type {
   CompleteServiceResult,
   QueueEntry,
@@ -225,6 +226,57 @@ async function loadEntry(
 export function createPostgresQueueRepository(
   database: Pool,
 ) {
+  async function removeWaitingEntry(entryId: string, ownerId: string | null): Promise<QueueEntry> {
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      // Join and start also lock the queue before changing an entry.
+      await client.query(`
+        SELECT q.id FROM queues q
+        JOIN queue_entries e ON e.queue_id = q.id
+        WHERE e.id = $1::uuid AND ($2::uuid IS NULL OR e.user_id = $2::uuid)
+        FOR UPDATE OF q
+      `, [entryId, ownerId]);
+      const { rows } = await client.query<LeftRow>(`
+        WITH updated AS (
+          UPDATE queue_entries AS e
+          SET status = 'left', ended_at = GREATEST(statement_timestamp(), e.joined_at)
+          WHERE e.id = $2::uuid AND ($1::uuid IS NULL OR e.user_id = $1::uuid)
+            AND e.status = 'queued'
+          RETURNING e.*
+        )
+        SELECT u.id, u.user_id AS "userId", q.service_id AS "serviceId", u.priority,
+               u.joined_at AS "joinedAt", u.status, u.ended_at AS "endedAt",
+               u.service_started_at AS "serviceStartedAt", u.completed_at AS "completedAt",
+               u.service_name_snapshot AS "serviceName", p.full_name AS "userName"
+        FROM updated u
+        JOIN queues q ON q.id = u.queue_id
+        LEFT JOIN user_profiles p ON p.user_id = u.user_id
+      `, [ownerId, entryId]);
+
+      const entry = rows[0];
+      if (!entry) {
+        const existing = await client.query(`
+          SELECT 1 FROM queue_entries
+          WHERE id = $1::uuid AND ($2::uuid IS NULL OR user_id = $2::uuid)
+        `, [entryId, ownerId]);
+        if (existing.rows.length === 0) {
+          throw new ApiError(404, 'ENTRY_NOT_FOUND', 'Queue entry not found.');
+        }
+        throw new ApiError(409, 'NOT_WAITING', 'Only a waiting visit can leave the queue.');
+      }
+
+      await notifyPostgresQueueChanged(client, entry.serviceId);
+      await client.query('COMMIT');
+      return toQueueEntry(entry);
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   return {
     // -----------------------------------------
     // 1. LIST WAITING STUDENTS
@@ -405,87 +457,14 @@ export function createPostgresQueueRepository(
         );
       }
 
-      const client = await database.connect();
-      try {
-        await client.query('BEGIN');
-        // Use the same queue-before-visit lock order as serve-next and join.
-        await client.query(`
-          SELECT q.id FROM queues q
-          JOIN queue_entries e ON e.queue_id = q.id
-          WHERE e.id = $1::uuid AND e.user_id = $2::uuid
-          FOR UPDATE OF q
-        `, [entryId, userId]);
-        const { rows } =
-          await client.query<LeftRow>(
-            `WITH updated AS (
-               UPDATE queue_entries AS e
-               SET
-                 status = 'left',
-                 ended_at = GREATEST(
-                   CURRENT_TIMESTAMP,
-                   e.joined_at
-                 )
-               WHERE e.id = $2::uuid
-                 AND e.user_id = $1::uuid
-                 AND e.status = 'queued'
-               RETURNING e.*
-             )
-             SELECT
-               u.id,
-               u.user_id AS "userId",
-               q.service_id AS "serviceId",
-               u.priority,
-               u.joined_at AS "joinedAt",
-               u.status,
-               u.ended_at AS "endedAt",
-               u.service_started_at AS "serviceStartedAt",
-               u.completed_at AS "completedAt",
-               u.service_name_snapshot AS "serviceName",
-               p.full_name AS "userName"
-             FROM updated u
-             JOIN queues q ON q.id = u.queue_id
-             LEFT JOIN user_profiles p
-               ON p.user_id = u.user_id`,
-            [userId, entryId],
-          );
+      return removeWaitingEntry(entryId, userId);
+    },
 
-        const entry = rows[0];
-
-        if (!entry) {
-          const existing = await client.query<{
-            status: string;
-          }>(
-            `SELECT status
-             FROM queue_entries
-             WHERE id = $1::uuid
-               AND user_id = $2::uuid`,
-            [entryId, userId],
-          );
-
-          if (existing.rows.length === 0) {
-            throw new ApiError(
-              404,
-              'ENTRY_NOT_FOUND',
-              'Queue entry not found.',
-            );
-          }
-
-          throw new ApiError(
-            409,
-            'NOT_WAITING',
-            'Only a waiting visit can leave the queue.',
-          );
-        }
-
-        await notifyPostgresQueueChanged(client, entry.serviceId);
-        await client.query('COMMIT');
-        return toQueueEntry(entry);
-      } catch (error) {
-        await client.query('ROLLBACK').catch(() => {});
-        throw error;
-      } finally {
-        client.release();
+    async remove(entryId: string): Promise<QueueEntry> {
+      if (!uuidPattern.test(entryId)) {
+        throw new ApiError(400, 'INVALID_INPUT', 'A valid queue entry ID is required.');
       }
+      return removeWaitingEntry(entryId, null);
     },
 
     // -----------------------------------------
@@ -494,11 +473,12 @@ export function createPostgresQueueRepository(
 
     async startService(
       serviceId: string,
-      expectedEntryId: string,
+      entryId: string,
+      selection: 'next' | 'selected' = 'next',
     ): Promise<ServeNextResult> {
       if (
         !uuidPattern.test(serviceId) ||
-        !uuidPattern.test(expectedEntryId)
+        !uuidPattern.test(entryId)
       ) {
         throw new ApiError(
           400,
@@ -532,38 +512,21 @@ export function createPostgresQueueRepository(
           );
         }
 
-        // Get the next waiting student in priority order.
-        const { rows: next } =
-          await client.query<{ id: string }>(
-            `SELECT id
-             FROM queue_entries
-             WHERE queue_id = $1::uuid
-               AND status = 'queued'
-             ORDER BY
-               priority DESC,
-               joined_at,
-               arrival_sequence
-             LIMIT 1
-             FOR UPDATE`,
-            [queues[0].queueId],
-          );
+        const { queueId } = queues[0];
+        if (selection === 'next') {
+          const { rows: next } = await client.query<{ id: string }>(`
+            SELECT id FROM queue_entries
+            WHERE queue_id = $1::uuid AND status = 'queued'
+            ORDER BY priority DESC, joined_at, arrival_sequence
+            LIMIT 1 FOR UPDATE
+          `, [queueId]);
 
-        if (!next[0]) {
-          throw new ApiError(
-            409,
-            'QUEUE_EMPTY',
-            'There are no users waiting for this service.',
-          );
-        }
-
-        // Prevent a stale request from selecting
-        // the wrong student.
-        if (next[0].id !== expectedEntryId) {
-          throw new ApiError(
-            409,
-            'QUEUE_CHANGED',
-            'The queue has changed. Refresh it before serving the next user.',
-          );
+          if (!next[0]) {
+            throw new ApiError(409, 'QUEUE_EMPTY', 'There are no users waiting for this service.');
+          }
+          if (next[0].id !== entryId) {
+            throw new ApiError(409, 'QUEUE_CHANGED', 'The queue has changed. Refresh it before serving the next user.');
+          }
         }
 
         const { rowCount } = await client.query(
@@ -574,12 +537,22 @@ export function createPostgresQueueRepository(
                statement_timestamp(),
                joined_at
              )
-           WHERE id = $1::uuid
+           WHERE id = $1::uuid AND queue_id = $2::uuid
              AND status = 'queued'`,
-          [expectedEntryId],
+          [entryId, queueId],
         );
 
         if (rowCount !== 1) {
+          if (selection === 'selected') {
+            const existing = await client.query(
+              'SELECT 1 FROM queue_entries WHERE id = $1::uuid AND queue_id = $2::uuid',
+              [entryId, queueId],
+            );
+            if (existing.rows.length === 0) {
+              throw new ApiError(404, 'ENTRY_NOT_FOUND', 'Queue entry not found for this service.');
+            }
+            throw new ApiError(409, 'NOT_WAITING', 'Only a waiting visit can be started.');
+          }
           throw new ApiError(
             409,
             'QUEUE_CHANGED',
@@ -587,16 +560,16 @@ export function createPostgresQueueRepository(
           );
         }
 
-        const started = await loadEntry(
-          client,
-          expectedEntryId,
-        );
+        const started = await loadEntry(client, entryId);
 
         const queue = await loadQueueView(
           client,
           serviceId,
         );
 
+        await createPostgresNotificationRepository(client).emit(
+          started.userId, started.id, 'in_service', serviceNotificationMessage('in_service', started.serviceName ?? queue.service.name),
+        );
         await notifyPostgresQueueChanged(client, serviceId);
         await client.query('COMMIT');
 
@@ -703,6 +676,10 @@ export function createPostgresQueueRepository(
           entry.serviceId,
         );
 
+        await createPostgresNotificationRepository(client).emit(
+          completed.userId, completed.id, 'service_completed',
+          serviceNotificationMessage('service_completed', completed.serviceName ?? queue.service.name),
+        );
         await client.query('COMMIT');
 
         return {

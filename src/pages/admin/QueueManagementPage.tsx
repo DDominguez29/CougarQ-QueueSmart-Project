@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { QueueOverview, QueueView } from '../../../server/src/shared/models';
+import type { CompleteServiceResult, QueueEntry, QueueOverview, ServeNextResult } from '../../../server/src/shared/models';
 import { requestError } from '../../api/client';
 import { displayDate, elapsedMinutes } from '../../api/display';
-import { completeQueueEntry, serveNextUser } from '../../api/queue';
+import { completeQueueEntry, removeQueueEntry, serveNextUser, startQueueEntry } from '../../api/queue';
 import AdminHeader from './AdminHeader';
 import { useApiResource } from '../../hooks/useApiResource';
 import './AdminDashboardPage.css';
@@ -12,20 +12,25 @@ import './QueueManagementPage.css';
 function QueueManagementPage() {
   const { data, error, loading, refresh, update } = useApiResource<QueueOverview>('/api/admin/queue');
   const [selectedService, setSelectedService] = useState('');
-  const [servingService, setServingService] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [actionError, setActionError] = useState('');
-  const serving = useRef(false);
+  const acting = useRef(false);
   const visibleQueues = data?.queues.filter((queue) => !selectedService || queue.service.id === selectedService) ?? [];
 
-  async function handleServe(queue: QueueView, entryId?: string) {
-    if ((!queue.nextEntryId && !entryId) || serving.current) return;
-    serving.current = true;
-    setServingService(entryId ? `complete:${entryId}` : `start:${queue.service.id}`);
+  async function runQueueAction(action: string, perform: () => Promise<ServeNextResult | CompleteServiceResult | QueueEntry>) {
+    if (acting.current) return;
+    acting.current = true;
+    setPendingAction(action);
     setActionError('');
     setNotice('');
     try {
-      const result = entryId ? await completeQueueEntry(entryId) : await serveNextUser(queue.service.id, queue.nextEntryId!);
+      const result = await perform();
+      if (!('queue' in result)) {
+        setNotice(`${result.userName ?? result.userId} was removed from the queue.`);
+        refresh();
+        return;
+      }
       update((current) => {
         const queues = current.queues.map((item) => item.service.id === result.queue.service.id ? result.queue : item);
         return { queues, totalWaiting: queues.reduce((count, item) => count + item.waitingCount, 0) };
@@ -39,8 +44,14 @@ function QueueManagementPage() {
       // Refresh after a conflict or lost response; never automatically retry a mutation.
       refresh();
     } finally {
-      serving.current = false;
-      setServingService(null);
+      acting.current = false;
+      setPendingAction(null);
+    }
+  }
+
+  function handleRemove(entry: QueueEntry) {
+    if (window.confirm(`Remove ${entry.userName ?? entry.userId} from the queue?`)) {
+      void runQueueAction(`remove:${entry.id}`, () => removeQueueEntry(entry.id));
     }
   }
 
@@ -60,9 +71,9 @@ function QueueManagementPage() {
             <div>
               <p className="admin-panel__eyebrow">Bookstore Operations</p>
               <h1 id="queue-title">Queue Management</h1>
-              <p className="admin-panel__note">Start the next user in priority and arrival order, then complete their visit when service finishes. Times use Houston local time.</p>
+              <p className="admin-panel__note">Start the next student or select a waiting student from the list. Times use Houston local time.</p>
             </div>
-            <button className="queue-tool" type="button" onClick={handleRefresh} disabled={loading || servingService !== null}>
+            <button className="queue-tool" type="button" onClick={handleRefresh} disabled={loading || pendingAction !== null}>
               {loading ? 'Loading…' : 'Refresh queues'}
             </button>
           </div>
@@ -112,10 +123,13 @@ function QueueManagementPage() {
                     <h2 id={`service-${queue.service.id}`}>{queue.service.name}</h2>
                   </div>
                   <button className="queue-tool queue-tool--primary" type="button"
-                    onClick={() => void handleServe(queue)}
-                    disabled={loading || servingService !== null || queue.nextEntryId === null}
+                    onClick={() => {
+                      const entryId = queue.nextEntryId;
+                      if (entryId) void runQueueAction(`next:${queue.service.id}`, () => serveNextUser(queue.service.id, entryId));
+                    }}
+                    disabled={loading || pendingAction !== null || queue.nextEntryId === null}
                     aria-label={`Start next user for ${queue.service.name}`}>
-                    {servingService === `start:${queue.service.id}` ? 'Starting…' : 'Start next user'}
+                    {pendingAction === `next:${queue.service.id}` ? 'Starting…' : 'Start next user'}
                   </button>
                 </div>
                 {queue.inService.length > 0 && (
@@ -126,9 +140,10 @@ function QueueManagementPage() {
                       <thead><tr><th scope="col">Student</th><th scope="col">Service started</th><th scope="col">Action</th></tr></thead>
                       <tbody>{queue.inService.map((entry) => <tr key={entry.id}>
                         <td>{entry.userName ?? entry.userId}</td><td>{displayDate(entry.serviceStartedAt ?? null)}</td>
-                        <td><button type="button" className="queue-action queue-action--ready" disabled={loading || servingService !== null}
-                          aria-label={`Complete service for ${entry.userName ?? entry.userId}`} onClick={() => void handleServe(queue, entry.id)}>
-                          {servingService === `complete:${entry.id}` ? 'Completing…' : 'Complete service'}
+                        <td><button type="button" className="queue-action queue-action--ready" disabled={loading || pendingAction !== null}
+                          aria-label={`Complete service for ${entry.userName ?? entry.userId}`}
+                          onClick={() => void runQueueAction(`complete:${entry.id}`, () => completeQueueEntry(entry.id))}>
+                          {pendingAction === `complete:${entry.id}` ? 'Completing…' : 'Complete service'}
                         </button></td>
                       </tr>)}</tbody>
                     </table></div>
@@ -138,7 +153,7 @@ function QueueManagementPage() {
                   <div className="queue-table-wrap">
                     <table className="admin-table queue-table queue-table--current">
                       <caption className="queue-table-caption">Waiting users for {queue.service.name}</caption>
-                      <thead><tr><th scope="col">Position</th><th scope="col">Student</th><th scope="col">Priority</th><th scope="col">Joined</th><th scope="col">Time waiting</th><th scope="col">Status</th></tr></thead>
+                      <thead><tr><th scope="col">Position</th><th scope="col">Student</th><th scope="col">Priority</th><th scope="col">Joined</th><th scope="col">Time waiting</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
                       <tbody>
                         {queue.entries.map((entry) => (
                           <tr key={entry.id}>
@@ -148,6 +163,19 @@ function QueueManagementPage() {
                             <td><time dateTime={entry.joinedAt}>{displayDate(entry.joinedAt)}</time></td>
                             <td className="queue-wait">{elapsedMinutes(entry.joinedAt)} min</td>
                             <td><span className="admin-badge">Waiting</span></td>
+                            <td>
+                              <div className="queue-actions">
+                                <button type="button" className="queue-action queue-action--ready" disabled={loading || pendingAction !== null}
+                                  aria-label={`Start service for ${entry.userName ?? entry.userId}`}
+                                  onClick={() => void runQueueAction(`start:${entry.id}`, () => startQueueEntry(queue.service.id, entry.id))}>
+                                  {pendingAction === `start:${entry.id}` ? 'Starting…' : 'Start service'}
+                                </button>
+                                <button type="button" className="queue-action" disabled={loading || pendingAction !== null}
+                                  aria-label={`Remove ${entry.userName ?? entry.userId} from queue`} onClick={() => handleRemove(entry)}>
+                                  {pendingAction === `remove:${entry.id}` ? 'Removing…' : 'Remove from queue'}
+                                </button>
+                              </div>
+                            </td>
                           </tr>
                         ))}
                       </tbody>

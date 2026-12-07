@@ -9,6 +9,17 @@ export function serveNextUser(serviceId: string, expectedEntryId: string) {
   });
 }
 
+export function startQueueEntry(serviceId: string, entryId: string) {
+  return requestApi<ServeNextResult>(
+    `/api/services/${encodeURIComponent(serviceId)}/queue/${encodeURIComponent(entryId)}/start`,
+    { method: 'POST' },
+  );
+}
+
+export function removeQueueEntry(entryId: string) {
+  return requestApi<QueueEntry>(`/api/admin/queue/${encodeURIComponent(entryId)}`, { method: 'DELETE' });
+}
+
 export function completeQueueEntry(entryId: string) {
   return requestApi<CompleteServiceResult>(`/api/queue/${encodeURIComponent(entryId)}/complete`, { method: 'POST' });
 }
