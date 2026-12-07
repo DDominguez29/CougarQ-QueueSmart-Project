@@ -39,7 +39,7 @@ Agile also fits our team workflow because different parts of the system can be d
 - Join Queue page for selecting a bookstore service
 - Queue Status page with position, wait time, and status information
 - User history page for completed and abandoned queue visits
-- In-app notifications for joining a queue, approaching the front of the line, starting service, and completing a visit
+- In-app notifications for joining a queue, approaching the front of the line, starting service, completing a visit, and being removed by staff
 - Admin dashboard with service and queue metrics
 - Service management tools for bookstore staff
 - Queue management tools for starting the next or any selected waiting visit, removing a waiting student, and completing service
@@ -47,7 +47,7 @@ Agile also fits our team workflow because different parts of the system can be d
 
 Authentication, service management, queue joining/leaving, administrator queue management, history, notifications, and reporting use the shared backend in `server/`. Sign in before using protected features. Accounts, profiles, sessions, services, queues, and queue visits persist in PostgreSQL. Completed and canceled visits are retained across backend restarts and provide the source for user history and administrator reports. There is no automatic history expiration or restart-time reset.
 
-Notifications also persist in PostgreSQL. Joining a queue saves a confirmation, and the first two waiting students receive readiness alerts. Students receive an in-app alert when staff start service and another when staff complete their visit. Queue actions save their notification events in the same transaction as the visit change. Opening Notifications records viewed status, and dismissing an alert hides it while keeping a record of the event. Alerts and dismissals survive backend restarts.
+Notifications also persist in PostgreSQL. Joining a queue saves a confirmation, and the first two waiting students receive readiness alerts. Students receive an in-app alert when staff start service another when staff complete their visit, and one if staff remove them from a queue. Queue actions save their notification events in the same transaction as the visit change. Opening Notifications records viewed status, and dismissing an alert hides it while keeping a record of the event. Alerts and dismissals survive backend restarts.
 
 ## Why These Technologies Fit the Project
 
