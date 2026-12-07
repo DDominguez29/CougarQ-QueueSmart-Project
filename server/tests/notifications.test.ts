@@ -192,3 +192,20 @@ test('a real authenticated visit moves from join to service to completed history
   assert.deepEqual((await request(baseUrl, '/api/queue/me', { token: first })).body.data, { entry: null, position: null });
   assert.equal((await request(baseUrl, '/api/history/me', { token: first })).body.data[0].status, 'served');
 });
+
+test('staff removing a waiting student sends a removal alert, but leaving on your own does not', async (t) => {
+  const { baseUrl, first, admin } = await authenticatedApp(t);
+  const joined = await request(baseUrl, '/api/services/ctap/queue', { method: 'POST', token: first });
+  const removePath = `/api/admin/queue/${joined.body.data.id}`;
+  assert.equal((await request(baseUrl, removePath, { method: 'DELETE', token: first })).status, 403);
+  assert.equal((await request(baseUrl, removePath, { method: 'DELETE', token: admin })).status, 200);
+  const alerts = (await request(baseUrl, '/api/notifications', { token: first })).body.data;
+  assert.equal(alerts[0].type, 'removed');
+  assert.equal(alerts[0].queueEntryId, joined.body.data.id);
+  assert.match(alerts[0].message, /removed you from the .+ queue/);
+
+  const rejoined = await request(baseUrl, '/api/services/ctap/queue', { method: 'POST', token: first });
+  assert.equal((await request(baseUrl, `/api/queue/${rejoined.body.data.id}`, { method: 'DELETE', token: first })).status, 200);
+  const afterLeaving = (await request(baseUrl, '/api/notifications', { token: first })).body.data;
+  assert.equal(afterLeaving.filter((alert: { type: string }) => alert.type === 'removed').length, 1);
+});

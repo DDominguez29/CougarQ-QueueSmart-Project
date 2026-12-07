@@ -20,7 +20,7 @@ async function main() {
         : 'QueueSmart schema already exists. No changes made.');
     } else if (command === 'migrate') {
       await migrateNotificationTypes(database);
-      console.log('QueueSmart database supports service start and completion notifications.');
+      console.log('QueueSmart database supports service start, completion, and removal notifications.');
     } else if (command === 'seed') {
       console.log(`Demo accounts added: ${await seedDatabaseAccounts(database)}. Existing accounts were preserved.`);
       console.log(`Demo services added: ${await seedDatabaseServices(database)}. Existing services and queue status were preserved.`);

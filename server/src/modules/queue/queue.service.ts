@@ -113,7 +113,10 @@ export function removeQueueEntry(store: Store, identity: Identity | undefined, e
   requireAdministrator(identity);
   const entry = store.queueEntries.get(validateId(entryId, 'entryId'));
   if (!entry) throw new ApiError(404, 'ENTRY_NOT_FOUND', 'Queue entry not found.');
-  return removeWaitingEntry(store, entry);
+  const removed = removeWaitingEntry(store, entry);
+  const serviceName = entry.serviceName ?? findService(store, entry.serviceId).name;
+  store.notifications.notifyServiceStatus({ userId: entry.userId, queueEntryId: entry.id, serviceName }, 'removed');
+  return removed;
 }
 
 function validateTransitionTime(previous: string | null | undefined, now: Date) {

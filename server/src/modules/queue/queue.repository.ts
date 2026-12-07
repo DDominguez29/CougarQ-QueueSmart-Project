@@ -266,6 +266,12 @@ export function createPostgresQueueRepository(
         throw new ApiError(409, 'NOT_WAITING', 'Only a waiting visit can leave the queue.');
       }
 
+      // A null owner means staff removed the visit, so the student is told.
+      if (ownerId === null) {
+        await createPostgresNotificationRepository(client).emit(
+          entry.userId, entry.id, 'removed', serviceNotificationMessage('removed', entry.serviceName),
+        );
+      }
       await notifyPostgresQueueChanged(client, entry.serviceId);
       await client.query('COMMIT');
       return toQueueEntry(entry);

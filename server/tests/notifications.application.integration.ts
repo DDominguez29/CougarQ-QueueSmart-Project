@@ -162,6 +162,9 @@ test('application queue events persist notifications through authenticated route
     assert.equal(removed.status, 200);
     assert.equal(removed.body.data.status, 'left');
     assert.equal((await api(removePath, { method: 'DELETE', token: staff.token })).status, 409);
+    const removalAlerts = (await alerts(3)).filter(n => n.type === 'removed');
+    assert.equal(removalAlerts.length, 1);
+    assert.equal(removalAlerts[0].queueEntryId, head.entry.id);
     assert.equal((await api('/queue/me', { token: students[3].token })).body.data.entry, null);
     const history = await api('/history/me', { token: students[3].token });
     assert.equal(history.body.data.find((entry: QueueEntry) => entry.id === head.entry.id)?.status, 'left');
